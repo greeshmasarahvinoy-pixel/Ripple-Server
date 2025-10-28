@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ripple</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Quicksand','Poppins',sans-serif;background:#E0F2F1;color:#2F3E3E;}
+header{background:#117A65;color:white;text-align:center;padding:1.2rem;font-size:1.8rem;font-weight:600;letter-spacing:0.5px;box-shadow:0 3px 10px rgba(0,0,0,0.1);}
+main{max-width:900px;margin:auto;background:#fff;border-radius:14px;box-shadow:0 4px 15px rgba(0,0,0,0.08);padding:2rem;margin-top:1.5rem;}
+h2{color:#117A65;text-align:center;font-weight:600;}
+button{background:#117A65;color:white;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;font-size:1rem;transition:0.3s;font-family:'Poppins',sans-serif;}
+button:hover{background:#0E5F4B;}
+input,select,textarea{width:100%;padding:8px;margin:8px 0 16px;border-radius:8px;border:1px solid #ccc;font-size:1rem;font-family:'Poppins',sans-serif;}
+#map{height:300px;border-radius:8px;margin-bottom:1rem;}
+.slider-container{margin:1.2rem 0;background:#E0F7FA;border-radius:10px;padding:0.8rem 1rem;}
+.slider-value{font-weight:bold;color:#117A65;margin-left:6px;}
+.description{font-size:0.9rem;color:#555;margin-top:0.4rem;}
+.thank-you{text-align:center;font-size:1.2rem;color:#117A65;margin-top:1.5rem;line-height:1.6;}
+.nav-buttons{display:flex;justify-content:space-between;margin-top:1rem;}
+.image-preview{display:flex;flex-wrap:wrap;gap:10px;margin-top:0.5rem;}
+.image-preview img{width:100px;height:100px;border-radius:8px;object-fit:cover;border:1px solid #ccc;}
+table{width:100%;border-collapse:collapse;margin-top:1rem;}
+th,td{border:1px solid #ccc;padding:8px;text-align:center;font-size:0.9rem;}
+th{background:#117A65;color:white;}
+</style>
+</head>
+<body>
+<header>🌊 Ripple</header>
+<main id="app">
+
+<!-- Login Page -->
+<div id="login-page">
+  <h2>Welcome to Ripple</h2>
+  <p style="text-align:center;font-size:1rem;color:#555;max-width:650px;margin:auto;">
+    Ripple empowers citizens to protect Alabama’s <b>Cahaba</b> and <b>Black Warrior</b> rivers. Record your observations and contribute to real environmental awareness.
+  </p><br>
+  <label><b>Name:</b></label><input id="name" placeholder="Enter your name"/>
+  <label><b>Email:</b></label><input id="email" placeholder="Enter your email" type="email"/>
+  <label><b>Experience Level:</b></label>
+  <select id="level" onchange="updateSurveyLevel()">
+    <option value="Beginner">Beginner – Casual Observer</option>
+    <option value="Proficient">Proficient – Nature Enthusiast</option>
+    <option value="Professional">Professional – Environmental Scientist/Researcher</option>
+  </select>
+  <div style="text-align:center;"><button onclick="startSurvey()">Continue</button></div>
+</div>
+
+<!-- Survey Page -->
+<div id="survey-page" style="display:none;">
+  <h2>Data Collection</h2>
+  <label><b>Which watershed are you in?</b></label>
+  <select id="watershed">
+    <option value="">Select</option>
+    <option value="Cahaba">Cahaba River</option>
+    <option value="Black Warrior">Black Warrior River</option>
+  </select>
+  <div id="map"></div>
+  <div id="questions"></div>
+  <label><b>Overall Notes:</b></label>
+  <textarea id="overallNotes" placeholder="Describe anything notable..."></textarea>
+  <label><b>Upload Images (optional, max 3):</b></label>
+  <input type="file" id="images" accept="image/*" multiple onchange="previewImages(event)">
+  <div class="image-preview" id="imagePreview"></div>
+  <div class="nav-buttons">
+    <button onclick="goBackToLogin()">← Back</button>
+    <button onclick="submitEntry()">Submit Entry</button>
+  </div>
+</div>
+
+<!-- Thank You Page -->
+<div id="thankyou-page" style="display:none;">
+  <div class="thank-you" id="thankYouText"></div>
+  <div style="text-align:center;margin-top:2rem;">
+    <button onclick="restart()">Submit Another Entry</button>
+    <button onclick="viewEntries()">View All Entries</button>
+  </div>
+</div>
+
+<!-- View Entries Page -->
+<div id="view-entries-page" style="display:none;">
+  <h2>All Entries</h2>
+  <div id="entries-table-container" style="margin-top: 1rem;"></div>
+  <div style="text-align:center;margin-top:1rem;">
+    <button onclick="showPage('thankyou-page')">← Back</button>
+    <button onclick="restart()">Return Home</button>
+    <div id="testing-buttons" style="display:none;">
+      <button onclick="clearTestEntries()" style="background:#D32F2F;margin-left:10px;">Clear All Test Entries</button>
+      <button onclick="exportEntriesCSV()" style="background:#117A65;margin-left:10px;">Export as CSV</button>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<script>
+const TESTING_MODE = true; // set to false in production
+let uploadedImages=[],map,marker;
+const questionsByLevel={
+  Beginner:[
+    {label:"Water Appearance",desc:["1 = Clear","3 = Slightly cloudy","5 = Opaque or colored"]},
+    {label:"Visible Pollution",desc:["1 = None","3 = Some litter","5 = Heavy pollution"]}
+  ],
+  Proficient:[
+    {label:"Biodiversity",desc:["1 = None visible","3 = Some organisms","5 = Many species active"]},
+    {label:"Vegetation Health",desc:["1 = Dying","3 = Mixed","5 = Healthy and green"]}
+  ],
+  Professional:[
+    {label:"pH Level",desc:["1 = <6 acidic","3 = ~7 neutral","5 = >8 basic"]},
+    {label:"Water Temperature",desc:["1 = <10°C","3 = 20°C","5 = >30°C"]}
+  ]
+};
+
+// Show testing buttons if TESTING_MODE
+if (TESTING_MODE) {
+  document.getElementById("testing-buttons").style.display = "inline-block";
+}
+
+function showPage(id){
+  ["login-page","survey-page","thankyou-page","view-entries-page"].forEach(p=>document.getElementById(p).style.display="none");
+  document.getElementById(id).style.display="block";
+}
+
+function startSurvey(){
+  const name=document.getElementById("name").value.trim();
+  const email=document.getElementById("email").value.trim();
+  const level=document.getElementById("level").value;
+  if(!name||!email){alert("Enter name and email");return;}
+  localStorage.setItem("rippleUser",JSON.stringify({name,email,level}));
+  showPage("survey-page");
+  loadQuestions(level);
+  initMap();
+}
+
+function updateSurveyLevel(){
+  let user=JSON.parse(localStorage.getItem("rippleUser"));
+  if(user){user.level=document.getElementById("level").value;localStorage.setItem("rippleUser",JSON.stringify(user));loadQuestions(user.level);}
+}
+
+function goBackToLogin(){showPage("login-page");}
+function restart(){showPage("login-page");}
+
+function loadQuestions(level){
+  const container=document.getElementById("questions");
+  container.innerHTML="";
+  const levels=["Beginner"];
+  if(level==="Proficient") levels.push("Proficient");
+  if(level==="Professional") levels.push("Proficient","Professional");
+  levels.forEach(lvl=>{
+    questionsByLevel[lvl].forEach(q=>{
+      const div=document.createElement("div"); div.className="slider-container";
+      div.innerHTML=`<label>${q.label}</label>
+        <input type="range" min="1" max="5" value="3" step="1" oninput="updateSliderValue(this)">
+        <span class="slider-value">3</span>
+        <div class="description">${q.desc.join(" • ")}</div>
+        <textarea placeholder="Optional notes..."></textarea>`;
+      container.appendChild(div);
+    });
+  });
+}
+
+function updateSliderValue(slider){slider.nextElementSibling.textContent=slider.value;}
+
+function previewImages(event){
+  const files=event.target.files;
+  const preview=document.getElementById("imagePreview");
+  preview.innerHTML="";
+  uploadedImages=[];
+  Array.from(files).slice(0,3).forEach(file=>{
+    const reader=new FileReader();
+    reader.onload=e=>{
+      uploadedImages.push(e.target.result);
+      const img=document.createElement("img");
+      img.src=e.target.result;
+      preview.appendChild(img);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function initMap(){
+  if (!window.__ripple_map_initialized) {
+    map = L.map("map").setView([33.5,-86.8], 8);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap"
+    }).addTo(map);
+
+    marker = null;
+    map.on("click", function(e){
+      if (!marker) {
+        marker = L.marker(e.latlng).addTo(map);
+      } else {
+        marker.setLatLng(e.latlng);
+      }
+    });
+    window.__ripple_map_initialized = true;
+  }
+}
+
+function submitEntry(){
+  const user = JSON.parse(localStorage.getItem("rippleUser"));
+  const watershed = document.getElementById("watershed").value;
+  if (!watershed) { alert("Select watershed"); return; }
+  if (!marker) { alert("Drop a pin on the map"); return; }
+
+  const sliders = document.querySelectorAll(".slider-container");
+  const results = [];
+  sliders.forEach(div => {
+    const label = div.querySelector("label").textContent;
+    const value = div.querySelector("input").value;
+    const notes = div.querySelector("textarea").value;
+    results.push({ label, value, notes });
+  });
+
+  const entry = {
+    user,
+    watershed,
+    coords: marker.getLatLng(),
+    data: results,
+    overall: document.getElementById("overallNotes").value,
+    images: uploadedImages,
+    timestamp: new Date().toISOString()
+  };
+
+  const all = JSON.parse(localStorage.getItem("rippleEntries")) || [];
+  all.push(entry);
+  localStorage.setItem("rippleEntries", JSON.stringify(all));
+
+  let summaryHTML = results.map(d => `${d.label}: ${d.value}`).join("<br>");
+  if (entry.overall) summaryHTML += `<br><b>Notes:</b> ${entry.overall}`;
+  document.getElementById("thankYouText").innerHTML = `
+    <p>Thank you, <b>${user.name}</b>! 🌿</p>
+    <p>Your observation has been recorded. We appreciate your contribution.</p>
+    <p><b>Your Entry Summary:</b> ${entry.watershed}<br>${summaryHTML}</p>
+  `;
+  showPage("thankyou-page");
+}
+
+function viewEntries(){
+  showPage("view-entries-page");
+  const all = JSON.parse(localStorage.getItem("rippleEntries")) || [];
+  const container = document.getElementById("entries-table-container");
+  container.innerHTML = "";
+
+  if (all.length === 0) {
+    container.innerHTML = "<p style='text-align:center'>No entries yet.</p>";
+    return;
+  }
+
+  let html = "<table><tr><th>Name</th><th>Email</th><th>Experience</th><th>Watershed</th><th>Summary (1–5)</th></tr>";
+  all.forEach(e => {
+    const summary = (e.data || []).map(d => `${d.label}: ${d.value}`).join(" • ");
+    html += `<tr>
+      <td>${e.user?.name || "—"}</td>
+      <td>${e.user?.email || "—"}</td>
+      <td>${e.user?.level || "—"}</td>
+      <td>${e.watershed || "—"}</td>
+      <td>${summary || "—"}</td>
+    </tr>`;
+  });
+  html += "</table>";
+  container.innerHTML = html;
+}
+
+function clearTestEntries() {
+  if (confirm("Are you sure you want to delete all test entries? This cannot be undone.")) {
+    localStorage.removeItem("rippleEntries");
+    uploadedImages = [];
+    document.getElementById("imagePreview").innerHTML = "";
+    if (marker) { map.removeLayer(marker); marker = null; }
+    document.getElementById("watershed").value = "";
+    document.getElementById("overallNotes").value = "";
+    const sliderContainers = document.querySelectorAll(".slider-container");
+    sliderContainers.forEach(div => {
+      const slider = div.querySelector("input[type='range']");
+      const notes = div.querySelector("textarea");
+      slider.value = 3;
+      div.querySelector(".slider-value").textContent = "3";
+      if (notes) notes.value = "";
+    });
+    viewEntries();
+  }
+}
+
+// CSV Export Function
+function exportEntriesCSV() {
+  const entries = JSON.parse(localStorage.getItem("rippleEntries")) || [];
+  if (entries.length === 0) { alert("No entries to export!"); return; }
+
+  let csv = "Name,Email,Experience,Watershed,Timestamp,Summary,Overall Notes,Latitude,Longitude\n";
+  entries.forEach(e => {
+    const name = e.user?.name || "";
+    const email = e.user?.email || "";
+    const level = e.user?.level || "";
+    const watershed = e.watershed || "";
+    const timestamp = e.timestamp || "";
+    const summary = (e.data || []).map(d => `${d.label}: ${d.value}`).join(" • ");
+    const overall = e.overall?.replace(/[\n\r]+/g, " ") || "";
+    const lat = e.coords?.lat || "";
+    const lng = e.coords?.lng || "";
+    const row = `"${name}","${email}","${level}","${watershed}","${timestamp}","${summary}","${overall}","${lat}","${lng}"\n`;
+    csv += row;
+  });
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "ripple_entries.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
